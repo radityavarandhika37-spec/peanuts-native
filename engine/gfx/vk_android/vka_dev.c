@@ -173,7 +173,7 @@ static int init_once(void) {
     VKA_GLOBAL_FNS(G)
 #undef G
     uint32_t api = VK_API_VERSION_1_0; if (vk.vkEnumerateInstanceVersion) vk.vkEnumerateInstanceVersion(&api);
-    if (api < VK_API_VERSION_1_3) { VRED("Vulkan instance %u.%u: the replay needs 1.3", VK_API_VERSION_MAJOR(api), VK_API_VERSION_MINOR(api)); return 0; }
+    if (api < VK_API_VERSION_1_1) { VRED("Vulkan instance %u.%u: the replay needs a 1.1 loader and a 1.3 driver", VK_API_VERSION_MAJOR(api), VK_API_VERSION_MINOR(api)); return 0; }
     uint32_t ne = 0; vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, NULL);
     VkExtensionProperties *ie = calloc(ne ? ne : 1, sizeof *ie); vk.vkEnumerateInstanceExtensionProperties(NULL, &ne, ie);
     const char *iext[4]; uint32_t niext = 0;
@@ -218,13 +218,23 @@ static int init_once(void) {
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    const char *dext[28]; uint32_t ndext = 0;   // 28 (the AHardwareBuffer import below)
+    const char *dext[48]; uint32_t ndext = 0;   // 28 (the AHardwareBuffer import below)
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOG("device extensions of the vendor:%s", q); }
     int swap = has_ext(de, nde, VK_KHR_SWAPCHAIN_EXTENSION_NAME), map2 = has_ext(de, nde, VK_KHR_MAP_MEMORY_2_EXTENSION_NAME), placed = map2 && has_ext(de, nde, VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME);
     V.display_timing = swap && has_ext(de, nde, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
     if (swap) dext[ndext++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    // Below a 1.3 loader (Android 12: 1.1) also enable the extensions the 1.2 / 1.3 commands came from, to load them by those names
+    if (api < VK_API_VERSION_1_3) {
+        static const char *const promoted[] = {
+            "VK_KHR_timeline_semaphore", "VK_KHR_draw_indirect_count", "VK_KHR_buffer_device_address", "VK_EXT_descriptor_indexing",
+            "VK_KHR_imageless_framebuffer", "VK_KHR_create_renderpass2", "VK_EXT_host_query_reset", "VK_EXT_sampler_filter_minmax",
+            "VK_KHR_dynamic_rendering", "VK_KHR_synchronization2", "VK_KHR_copy_commands2", "VK_KHR_maintenance4",
+            "VK_EXT_extended_dynamic_state", "VK_EXT_extended_dynamic_state2"};
+        for (size_t i = 0; i < sizeof promoted / sizeof *promoted; i++)
+            if (has_ext(de, nde, promoted[i])) dext[ndext++] = promoted[i];
+    }
     if (map2) dext[ndext++] = VK_KHR_MAP_MEMORY_2_EXTENSION_NAME;
     if (placed) dext[ndext++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;
     int x_fd = has_ext(de, nde, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
@@ -352,6 +362,11 @@ static int init_once(void) {
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
 #undef D
+    if (api < VK_API_VERSION_1_3) {   // any command still missing: by its KHR, then EXT name
+#define A(f) if (!vk.f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f "KHR"); if (!vk.f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f "EXT");
+        VKA_DEVICE_FNS(A)
+#undef A
+    }
     if (!fm5.maintenance5) vk.vkCmdBindIndexBuffer2KHR = NULL;   // bounded draw ranges
     else if (core_m5) vk.vkCmdBindIndexBuffer2KHR = (PFN_vkCmdBindIndexBuffer2KHR)vk.vkGetDeviceProcAddr(V.dev, "vkCmdBindIndexBuffer2");
     VLOG("bounded index buffer bindings: %s", vk.vkCmdBindIndexBuffer2KHR ? (core_m5 ? "core 1.4" : "KHR_maintenance5") : "unavailable");
