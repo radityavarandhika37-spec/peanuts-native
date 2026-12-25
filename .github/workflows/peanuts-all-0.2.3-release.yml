@@ -42,12 +42,6 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android
 
-      # keeps the same signing key between runs, so a new APK installs over the last one
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: peanuts-debug-keystore-v1
-
       - name: Large game tables
         run: python scripts/tables.py get
 
@@ -59,17 +53,34 @@ jobs:
           zsh packer/android/build.sh "$RUNNER_TEMP/pack"
           sh engine/peanuts/pack_worker/build.sh "$RUNNER_TEMP/pack/stage" "$RUNNER_TEMP/pack/py/prefix/include/python3.14"
 
-      - name: Turn debugging off
+      # a release build needs the prewarm seeds, which are not in the repo: take them from the official APK (the build checks each SHA-256)
+      - name: Release seeds
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sed -i 's/debuggable !nxRelease /debuggable false /' app/build.gradle
-          grep -q 'debuggable false ' app/build.gradle
+          gh release download "v$APP_VERSION" -R igawa6/peanuts-native -p '*.apk' -D "$RUNNER_TEMP/official"
+          apk="$(ls "$RUNNER_TEMP"/official/*.apk | head -n 1)"
+          unzip -q -j "$apk" 'assets/profiles/*.seed' -d "$RUNNER_TEMP/seeds"
+
+      - name: Signing key
+        env:
+          NX_KEYSTORE_B64: ${{ secrets.NX_KEYSTORE_B64 }}
+        run: |
+          test -n "$NX_KEYSTORE_B64" || { echo "Add the NX_KEYSTORE_B64 secret first"; exit 1; }
+          echo "$NX_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
 
       - name: Build the APK
         working-directory: app
+        env:
+          NX_SIGN_STORE: ${{ runner.temp }}/release.p12
+          NX_SIGN_ALIAS: peanuts
+          NX_SIGN_PASS: ${{ secrets.NX_SIGN_PASS }}
+          PN_PREWARM_SEEDS: ${{ runner.temp }}/seeds
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon apk \
             -PnxApp=peanuts \
+            -PnxRelease=true \
             -PnxKits=remote \
             -PnxAppId=allgames \
             -PnxLabel='Peanuts Native' \
