@@ -58,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "v$APP_VERSION" -R igawa6/peanuts-native -p '*.apk' -D "$RUNNER_TEMP/official"
+          gh release download "v0.2.3-1" -R igawa6/peanuts-native -p '*.apk' -D "$RUNNER_TEMP/official"
           apk="$(ls "$RUNNER_TEMP"/official/*.apk | head -n 1)"
           unzip -q -j "$apk" 'assets/profiles/*.seed' -d "$RUNNER_TEMP/seeds"
 
