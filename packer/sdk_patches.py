@@ -195,3 +195,8 @@ MATCH_CUTS = {'sdk': [
     # SDK 16.2.0 (Sea of Stars), 18.3.2 (Absolum), 18.3.5 (Super Mario Galaxy)
     align(388, ['bb9debe722dc0807c947365b7acfb1aa84f82af125e981f31b1d02b44d8032c8', '58845d068f4e828c39e03f66fbe03487387404183b0bcc14068eb45b571d2c02'], '0b40a052', '0a00a852', '0808a052'),
 ]}
+
+# Fork fix: Dying Light (01008C8012920000) job-scheduler freeze. Kept here because this file is always loaded by the rewriter,
+# whatever the game's folder holds on the phone. Do not also keep it in games/01008C8012920000/patches.py (same build twice stops the rewrite).
+CUTS.setdefault('8c93b930348c978708ae9e6bc0c9cca9', []).append(
+    (0x261520, 'e1daff54', 'a1d9ff54', 'job scheduler: a job the helping thread may not run is put back with a wake of the sleeping workers (b.ne main+0x261054), not without one'))
