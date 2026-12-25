@@ -50,6 +50,7 @@ jobs:
           export HOME=/tmp/nxhome
           mkdir -p "$HOME"
           zsh packer/android/build.sh "$RUNNER_TEMP/pack"
+          sh engine/peanuts/pack_worker/build.sh "$RUNNER_TEMP/pack/stage" "$RUNNER_TEMP/pack/py/prefix/include/python3.14"
 
       - name: APK
         working-directory: app
