@@ -1,0 +1,85 @@
+name: Peanuts Native 0.2.3 (all games, release)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APP_VERSION: '0.2.3'
+  APP_VERSION_CODE: '200300'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh ninja-build
+          python -m pip install -r .github/requirements/lint.txt
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+
+      # keeps the same signing key between runs, so a new APK installs over the last one
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: peanuts-debug-keystore-v1
+
+      - name: Large game tables
+        run: python scripts/tables.py get
+
+      - name: Build the packer stage
+        run: |
+          # the build script rejects libraries that mention HOME, and the checkout sits under the runner's HOME
+          export HOME=/tmp/nxhome
+          mkdir -p "$HOME"
+          zsh packer/android/build.sh "$RUNNER_TEMP/pack"
+          sh engine/peanuts/pack_worker/build.sh "$RUNNER_TEMP/pack/stage" "$RUNNER_TEMP/pack/py/prefix/include/python3.14"
+
+      - name: Turn debugging off
+        run: |
+          sed -i 's/debuggable !nxRelease /debuggable false /' app/build.gradle
+          grep -q 'debuggable false ' app/build.gradle
+
+      - name: Build the APK
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon apk \
+            -PnxApp=peanuts \
+            -PnxKits=remote \
+            -PnxAppId=allgames \
+            -PnxLabel='Peanuts Native' \
+            -PnxVersion="$APP_VERSION" \
+            -PnxVersionCode="$APP_VERSION_CODE" \
+            -PnxPackStage="$RUNNER_TEMP/pack/stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peanuts-all-${{ env.APP_VERSION }}
+          path: app/out/*.apk
+          if-no-files-found: error
+          retention-days: 7
